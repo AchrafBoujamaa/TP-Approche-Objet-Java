@@ -1,0 +1,19 @@
+# Fichiers compilés Java
+*.class
+
+# Fichiers auxiliaires LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.xdv
+*.synctex.gz
+
+# Éditeurs / système
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

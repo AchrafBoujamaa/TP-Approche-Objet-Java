@@ -1,0 +1,300 @@
+% ============================================================
+\section{TP2 -- Le jeu Space Invaders : héritage, threads et collisions}
+% ============================================================
+
+Le TP2 réutilise l'architecture du TP1 (MVC, Observer, entités observables, vue indépendante)
+pour construire un Space Invaders. Les nouveautés sont l'\textbf{héritage} (\code{Sprite} et
+\code{Bullet} spécialisent \code{Entity}) et la \textbf{programmation concurrente} : chaque
+missile et le bloc d'ennemis se déplacent dans leur propre thread.
+
+% ------------------------------------------------------------
+\subsection{Partie I -- Analyse}
+% ------------------------------------------------------------
+\question{1}{Cas d'utilisation}
+
+Un cas d'utilisation est une action que l'\emph{utilisateur} peut réaliser avec le système.
+En relevant dans l'énoncé ce que fait le joueur (« se déplaçant horizontalement », « peut tirer »,
+« peut mettre en pause »), on obtient \textbf{trois cas d'utilisation}, un seul acteur et donc
+un seul diagramme. Les déplacements, descentes, accélérations et tirs des ennemis sont réalisés
+automatiquement par le jeu : ce ne sont pas des cas d'utilisation du joueur.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.5\linewidth]{diag/tp2_q1_usecase.pdf}
+\caption{TP2 -- Q1 : diagramme de cas d'utilisation.}
+\end{figure}
+
+\question{2}{Diagramme de classes}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.66\linewidth]{diag/tp2_q2_classes.pdf}
+\caption{TP2 -- Q2 : diagramme de classes de Space Invaders.}
+\end{figure}
+
+\begin{itemize}
+  \item \code{Sprite} et \code{Bullet} \textbf{sont des} \code{Entity} : héritage.
+  \item \code{Bullet}, \code{Enemies} et \code{SpaceInvaders} réalisent \code{Runnable} : leur
+  méthode \code{run()} est exécutée par un thread.
+  \item \code{Enemies} est un ensemble de vaisseaux : composition vers \code{Entity} (0..*).
+  \item \code{SpaceInvaders} crée et possède le joueur, le bloc d'ennemis et les missiles :
+  compositions (1, 1, 0..*). Ces objets n'ont pas de sens en dehors de la partie.
+\end{itemize}
+
+% ------------------------------------------------------------
+\subsection{Partie II -- Le joueur et les missiles}
+% ------------------------------------------------------------
+\question{3 à 6}{\code{SpaceInvaders}, \code{Sprite} et \code{Bullet}}
+
+\code{Pong} est renommé \code{SpaceInvaders}. Le joueur est un \code{Sprite} centré en bas de
+l'écran, avec un \code{maxPositionX} qui l'empêche de sortir de la fenêtre.
+
+\begin{lstlisting}
+public class Sprite extends Entity {
+    private int maxPositionX;
+    public Sprite(String imgPath, int x, int y, int maxPositionX) {
+        super(imgPath, x, y);              // construit d'abord la partie Entity
+        this.maxPositionX = maxPositionX;
+    }
+    public void moveRight() { if (getX() + sizeX() + 10 <= maxPositionX) move(10, 0); }
+    public void moveLeft()  { if (getX() - 10 >= 0) move(-10, 0); }
+}
+\end{lstlisting}
+
+Le centrage s'obtient par \code{x = (WIDTH - sprite.sizeX()) / 2} et
+\code{y = HEIGHT - sprite.sizeY() - 10}.
+
+Le missile redéfinit \code{move()} pour se détruire lorsqu'il sort de la zone de jeu, en
+réutilisant le code de la classe mère avec \code{super.move()} :
+
+\begin{lstlisting}
+public class Bullet extends Entity {
+    private int maxPositionY;
+    private int speed;        // < 0 : monte (joueur)   > 0 : descend (ennemis)
+    public Bullet(int speed, String imgPath, int x, int y, int maxPositionY) { ... }
+    public int getSpeed() { return speed; }
+    @Override
+    public void move(int shiftX, int shiftY) {
+        super.move(shiftX, shiftY);                 // déplace + notifie la vue
+        if (getY() < 0 || getY() > maxPositionY) kill();
+    }
+}
+\end{lstlisting}
+
+\begin{note}[Signe de la vitesse]
+À l'écran, l'axe $y$ est orienté vers le \textbf{bas}. Le missile du joueur monte : sa vitesse
+est \textbf{négative}. Les missiles ennemis descendent : vitesse \textbf{positive}. C'est ce signe
+qui permet ensuite de distinguer les deux types de tirs (Q16, Q18).
+\end{note}
+
+Dans la vue, la taille fixe \code{setBounds(x, y, 60, 20)} héritée du Pong est remplacée par
+\code{entity.sizeX(), entity.sizeY()} : un missile de $3\times10$ pixels ne doit pas occuper une
+case de $60\times20$.
+
+\capture[0.36]{tp2_q6_sprite.png}{TP2 -- Q6 : le vaisseau centré en bas et un missile qui monte.}
+
+% ------------------------------------------------------------
+\subsection{Partie III -- Déplacement par thread et tir}
+% ------------------------------------------------------------
+\question{7}{Le missile se déplace dans son propre thread}
+
+\code{Bullet} implémente \code{Runnable}. Sa méthode \code{run()} boucle tant que le missile est
+vivant ; lorsqu'il sort de l'écran, \code{move()} appelle \code{kill()}, la boucle se termine et
+le thread s'arrête proprement.
+
+\begin{lstlisting}
+@Override
+public void run() {
+    while (isalive()) {
+        try {
+            Thread.sleep(10);
+            move(0, speed);
+        } catch (InterruptedException e) {}
+    }
+}
+\end{lstlisting}
+
+Le Timer du contrôleur n'a plus rien à déplacer ; il est conservé et servira aux collisions
+(Q19). Le comportement visible est identique, mais \code{actionPerformed()} est vide : c'est la
+preuve que le déplacement est assuré par le thread du missile.
+
+\question{8 à 10}{Tir du joueur}
+
+\textbf{Q8.} \code{launchPlayerBullet()} calcule la position du canon et appelle
+\code{launchBullet()}, qui crée le missile, abonne la vue et démarre son thread.
+\textbf{Q9.} Pour pouvoir abonner la vue, \code{SpaceInvaders} reçoit la \code{View} par son
+constructeur ; dans \code{Main}, la vue est donc créée \emph{avant} le jeu.
+\textbf{Q10.} Le tir est déclenché par une touche : c'est un événement utilisateur, il est donc
+traité par le contrôleur, dans \code{keyPressed()} :
+\code{case KeyEvent.VK\_SPACE: game.launchPlayerBullet(); break;}
+
+\begin{lstlisting}
+private void launchBullet(final int x, final int y, final int speed) {
+    Bullet bullet = new Bullet(speed, "shoot1.png", x, y, HEIGHT);  // HEIGHT et non 300
+    bullet.add(view);                     // abonner AVANT de démarrer le thread
+    final Thread thread = new Thread(bullet);
+    thread.start();
+}
+\end{lstlisting}
+
+\begin{bug}[Corrections apportées au sujet]
+\begin{itemize}
+  \item \textbf{\code{maxPositionY = 300}} : le vaisseau est à $y \approx 330$, le missile naît
+  donc vers $y \approx 320 > 300$ et serait détruit dès son premier déplacement, sans jamais
+  être visible. On utilise la hauteur réelle de la zone de jeu (\code{HEIGHT}).
+  \item \textbf{\code{bullet.add(view)} après \code{thread.start()}} : le thread peut déplacer
+  le missile avant que la vue soit abonnée (situation de compétition, \emph{race condition}).
+  On abonne d'abord, on démarre ensuite.
+\end{itemize}
+\end{bug}
+
+\textbf{La \code{NullPointerException} évoquée par le sujet} se produit avec une vue qui possède
+des \code{JLabel} fixes (\code{ball}, \code{paddle}) : un nouveau missile n'a pas de
+\code{JLabel}. Notre vue (TP1, Q12) crée automatiquement un \code{JLabel} pour toute nouvelle
+entité qui la notifie (cas « vivante et absente de la table ») ; l'exception ne se produit donc
+pas. C'est un bénéfice direct de la partie V du TP1.
+
+\capture[0.36]{tp2_q10_tir.png}{TP2 -- Q10 : un missile tiré avec la barre d'espace.}
+
+% ------------------------------------------------------------
+\subsection{Partie IV -- Le bloc d'ennemis}
+% ------------------------------------------------------------
+\question{11 à 14}{La classe \code{Enemies}}
+
+La classe reprend les membres demandés (\code{sprites}, \code{maxPositionX},
+\code{maxPositionY}, \code{speed}, \code{alive}, \code{getList()}, \code{kill()},
+\code{move()}, \code{isalive()}). Le constructeur place les lutins en grille (3 lignes de
+7 colonnes, espacées de 40 et 30 pixels). Le bloc est créé dans le constructeur de
+\code{SpaceInvaders}, qui abonne la vue à chaque lutin, puis un thread exécute
+\code{Enemies.run()} (un pas toutes les 50~ms).
+
+Le cœur de la classe est \code{move()}. Le bloc doit se déplacer \emph{comme un seul objet} :
+
+\begin{lstlisting}
+public void move() {
+    // 1) un des lutins va-t-il toucher un bord ?
+    boolean edge = false;
+    for (Entity e : sprites) {
+        int nextX = e.getX() + speed;
+        if (nextX < 0 || nextX + e.sizeX() > maxPositionX) { edge = true; break; }
+    }
+    if (edge) {
+        // 2a) oui : tout le bloc descend, change de sens et accélère
+        for (Entity e : sprites) e.move(0, STEP_DOWN);
+        int abs = Math.min(Math.abs(speed) + 1, MAX_SPEED);
+        speed = (speed > 0) ? -abs : abs;
+    } else {
+        // 2b) non : tout le bloc avance horizontalement
+        for (Entity e : sprites) e.move(speed, 0);
+    }
+}
+\end{lstlisting}
+
+\begin{note}[Pourquoi tester avant de déplacer ?]
+Si l'on déplaçait les lutins un par un en testant chacun, les premiers auraient déjà avancé
+quand le dernier touche le bord, et le bloc se « casserait ». On prend donc \textbf{une seule
+décision pour tout le bloc}, puis on applique la même action à tous les lutins. La vitesse
+augmente d'un pixel à chaque bord, avec un plafond (\code{MAX\_SPEED}) pour rester jouable. Un
+test hors interface a vérifié qu'aucun lutin ne sort jamais de l'écran et que le bloc s'arrête
+au niveau du joueur.
+\end{note}
+
+\capture[0.36]{tp2_q14_ennemis.png}{TP2 -- Q14 : le bloc de 3 $\times$ 7 ennemis, déjà descendu de plusieurs crans.}
+
+% ------------------------------------------------------------
+\subsection{Partie V -- Attaques du bloc d'ennemis}
+% ------------------------------------------------------------
+\question{15 à 17}{Liste de missiles et tirs aléatoires}
+
+\textbf{Q15.} L'attribut unique \code{Bullet bullet} est remplacé par une liste contenant tous
+les missiles (joueur et ennemis). Elle est accédée par trois threads différents (thread Swing
+lors d'un tir, thread des tirs ennemis, Timer des collisions) : on utilise donc une
+\code{CopyOnWriteArrayList}, pour la même raison qu'au TP1.
+
+\textbf{Q16.} \code{launchEnemyBullet()} applique la méthode du sujet : pour chaque ennemi, on
+tire un nombre aléatoire et on crée un missile sous le lutin s'il est inférieur à
+\code{ShootProbability}.
+
+\begin{lstlisting}
+public void launchEnemyBullet() {
+    // plus le bloc est bas, plus il tire souvent (x1 en haut, jusqu'à x3 en bas)
+    double probability = ShootProbability * (1 + 2.0 * lowestEnemyY() / HEIGHT);
+    for (Entity enemy : enemies.getList()) {
+        if (Math.random() < probability) {
+            launchBullet(enemy.getX() + enemy.sizeX() / 2,
+                         enemy.getY() + enemy.sizeY(), 2);    // speed > 0 : descend
+        }
+    }
+}
+\end{lstlisting}
+
+Avec \code{ShootProbability = 0.004}, 21 ennemis et un tour toutes les 100~ms, on obtient
+environ un tir par seconde. Le facteur $1 + 2\,y_{\max}/H$ implémente la consigne « plus le bloc
+se rapproche du joueur, plus la fréquence de tir est élevée » : la fréquence triple
+progressivement entre le haut et le bas de l'écran.
+
+\textbf{Q17.} \code{SpaceInvaders} implémente à son tour \code{Runnable} ; son \code{run()}
+appelle \code{launchEnemyBullet()} toutes les 100~ms tant que le bloc est vivant.
+
+\capture[0.36]{tp2_q17_tirs_ennemis.png}{TP2 -- Q17 : tirs ennemis (vers le bas) et tirs du joueur (vers le haut).}
+
+% ------------------------------------------------------------
+\subsection{Partie VI -- Collisions}
+% ------------------------------------------------------------
+\question{18 à 20}{Collisions entre lutins et missiles}
+
+\code{collisions()} parcourt les missiles : un missile ennemi (\code{speed > 0}) qui touche le
+joueur détruit les deux ; un missile du joueur (\code{speed < 0}) qui touche un ennemi détruit
+les deux. Elle est appelée périodiquement par le \textbf{Timer} du contrôleur, conservé à la
+Q7 (Q19). Les missiles sortis de l'écran, déjà tués par \code{Bullet.move()}, sont retirés de la
+liste au début de la boucle (Q20), ce qui évite qu'elle grossisse indéfiniment.
+
+\begin{bug}[Corrections apportées au sujet : trois défauts du code fourni]
+\begin{enumerate}
+  \item \textbf{Itérateur créé une seule fois, hors de la boucle.} Le premier missile fait
+  avancer \code{itEnemy} jusqu'à la fin de la liste ; pour tous les missiles suivants,
+  \code{hasNext()} vaut \code{false} et aucun ennemi n'est testé. Le parcours des ennemis est
+  donc refait \textbf{pour chaque missile}.
+  \item \textbf{\code{itEnemy.remove()} pendant que le thread du bloc parcourt la même liste.}
+  Avec une \code{ArrayList}, \code{Enemies.move()} lèverait une
+  \code{ConcurrentModificationException}. La liste des ennemis devient une
+  \code{CopyOnWriteArrayList} ; son itérateur ne supportant pas \code{remove()}
+  (\code{UnsupportedOperationException}), la suppression se fait par
+  \code{enemies.getList().remove(enemy)}.
+  \item \textbf{\code{playerSprite = null}, puis appui sur une flèche.} \code{moveLeft()}
+  provoquerait une \code{NullPointerException}. \code{moveLeft()}, \code{moveRight()} et
+  \code{launchPlayerBullet()} vérifient d'abord que le joueur existe.
+\end{enumerate}
+\end{bug}
+
+\begin{lstlisting}
+public void collisions() {
+    for (Bullet bullet : bullets) {
+        if (!bullet.isalive()) { bullets.remove(bullet); continue; }      // Q20
+        // tir ennemi -> joueur
+        if (playerSprite != null && bullet.getSpeed() > 0 && bullet.collides(playerSprite)) {
+            playerSprite.kill();  bullet.kill();
+            bullets.remove(bullet);  playerSprite = null;
+            return;
+        }
+        // tir du joueur -> ennemis (parcours refait pour CHAQUE missile)
+        if (bullet.getSpeed() < 0) {
+            for (Entity enemy : enemies.getList()) {
+                if (bullet.collides(enemy)) {
+                    enemy.kill();  bullet.kill();
+                    bullets.remove(bullet);  enemies.getList().remove(enemy);
+                    return;
+                }
+            }
+        }
+    }
+}
+\end{lstlisting}
+
+\capture[0.36]{tp2_q20_collisions.png}{TP2 -- Q20 : les colonnes centrales ont été détruites. La barre verticale est une rafale de missiles du joueur.}
+
+\begin{resultat}[Bilan du TP2]
+Le jeu est complet : déplacement, tir, bloc d'ennemis synchronisé, tirs aléatoires, collisions.
+Une simulation automatique de 12 secondes (tirs en continu) a détruit plusieurs ennemis, puis
+le joueur a été touché, sans aucune exception. Quatre types de threads coexistent : le thread
+Swing (clavier, affichage, Timer), le thread du bloc d'ennemis, le thread des tirs ennemis et un
+thread par missile.
+\end{resultat}

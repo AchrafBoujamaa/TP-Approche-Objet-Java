@@ -1,0 +1,76 @@
+% ==================== Diagrammes de séquence (pgf-umlsd) ====================
+
+% ---------- TP1 Q3 : avec le contrôleur ----------
+\newcommand{\seqTPunQtrois}{%
+\resizebox{\linewidth}{!}{%
+\begin{sequencediagram}
+  \newthread{j}{Joueur}
+  \newinst[1.0]{t}{:Timer}
+  \newinst[1.0]{c}{:Controller}
+  \newinst[1.2]{p}{pong:Pong}
+  \newinst[1.2]{b}{ball:Entity}
+  \newinst[1.2]{d}{paddle:Entity}
+  \newinst[1.2]{v}{view:View}
+
+  % --- scénario 1 : tic du Timer ---
+  \begin{call}{t}{actionPerformed()}{c}{}
+    \begin{call}{c}{getBall()}{p}{ball}\end{call}
+    \begin{call}{c}{moveBall()}{p}{}
+      \begin{call}{p}{collides(paddle)}{b}{bool}
+        \begin{call}{b}{getX(), getY()}{d}{}\end{call}
+      \end{call}
+      \begin{call}{p}{move(sx, sy)}{b}{}\end{call}
+    \end{call}
+    \begin{call}{c}{update()}{v}{}
+      \begin{call}{v}{getBall(), getPaddle()}{p}{}\end{call}
+      \begin{call}{v}{getX(), getY()}{b}{}\end{call}
+      \begin{callself}{v}{repaint()}{}\end{callself}
+    \end{call}
+  \end{call}
+
+  % --- scénario 2 : flèche gauche ---
+  \begin{call}{j}{keyPressed(VK\_LEFT)}{c}{}
+    \begin{call}{c}{moveLeft()}{p}{}
+      \begin{call}{p}{move(-10, 0)}{d}{}\end{call}
+    \end{call}
+  \end{call}
+\end{sequencediagram}}}
+
+% ---------- TP1 Q7 : avec le pattern Observer ----------
+\newcommand{\seqTPunQsept}{%
+\resizebox{\linewidth}{!}{%
+\begin{sequencediagram}
+  \newthread{j}{Joueur}
+  \newinst[1.0]{t}{:Timer}
+  \newinst[1.0]{c}{:Controller}
+  \newinst[1.2]{p}{pong:Pong}
+  \newinst[1.2]{b}{ball:Entity}
+  \newinst[1.2]{d}{paddle:Entity}
+  \newinst[1.2]{v}{view:View}
+
+  % --- initialisation : abonnement ---
+  \begin{call}{c}{add(view)}{p}{}\end{call}
+
+  % --- tic du Timer ---
+  \begin{call}{t}{actionPerformed()}{c}{}
+    \begin{call}{c}{moveBall()}{p}{}
+      \begin{call}{p}{move(sx, sy)}{b}{}\end{call}
+      \begin{callself}{p}{notifyObserver()}{}
+        \begin{call}{p}{update(pong)}{v}{}
+          \begin{call}{v}{getBall(), getPaddle()}{p}{}\end{call}
+          \begin{callself}{v}{repaint()}{}\end{callself}
+        \end{call}
+      \end{callself}
+    \end{call}
+  \end{call}
+
+  % --- flèche gauche ---
+  \begin{call}{j}{keyPressed(VK\_LEFT)}{c}{}
+    \begin{call}{c}{moveLeft()}{p}{}
+      \begin{call}{p}{move(-10, 0)}{d}{}\end{call}
+      \begin{callself}{p}{notifyObserver()}{}
+        \begin{call}{p}{update(pong)}{v}{}\end{call}
+      \end{callself}
+    \end{call}
+  \end{call}
+\end{sequencediagram}}}

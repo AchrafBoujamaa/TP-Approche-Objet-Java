@@ -1,0 +1,299 @@
+% ============================================================
+\section{TP1 -- Le jeu Pong : du modèle/vue au MVC et au pattern Observer}
+% ============================================================
+
+L'objectif du TP1 est de partir d'un Pong écrit en Java/Swing selon une architecture
+\emph{modèle/vue}, puis de le restructurer en deux temps :
+\begin{enumerate}
+  \item séparer la vue en \textbf{vue} et \textbf{contrôleur} (architecture MVC) ;
+  \item remplacer les appels directs du contrôleur vers la vue par le \textbf{pattern Observer},
+        jusqu'à rendre la vue totalement indépendante du modèle.
+\end{enumerate}
+
+% ------------------------------------------------------------
+\subsection{Partie II -- Mise en route}
+% ------------------------------------------------------------
+\question{1}{Compiler et exécuter le Pong}
+
+Les quatre fichiers \code{Entity.java}, \code{Pong.java}, \code{View.java}, \code{Main.java}
+et les images \code{ball.png}, \code{paddle.png} sont placés \textbf{au même niveau} dans un
+dossier, ouvert dans VS Code. Le projet est compilé et lancé depuis le terminal :
+
+\begin{lstlisting}[style=term]
+PS C:\...\TP1_Pong> javac *.java
+PS C:\...\TP1_Pong> java Main
+\end{lstlisting}
+
+\begin{note}[Point d'attention : chargement des images]
+\code{new ImageIcon(getClass().getResource("ball.png"))} cherche l'image \textbf{à côté des
+fichiers \code{.class}}. Si les images ne sont pas dans le même dossier que les classes compilées,
+\code{getResource} renvoie \code{null} et le programme s'arrête sur une \code{NullPointerException}
+dans le constructeur d'\code{Entity}.
+\end{note}
+
+\capture[0.36]{tp1_q1_pong.png}{TP1 -- Q1 : le Pong d'origine. La balle a dépassé la raquette :
+elle a été détruite et retirée de l'affichage.}
+
+\textbf{Comportement observé.} La balle rebondit sur les bords et sur la raquette ; la raquette
+se déplace avec les flèches. Lorsque la balle passe sous $y = 300$, \code{moveBall()} exécute
+\code{ball.kill(); ball = null;} et \code{update()} retire son \code{JLabel} : la partie
+s'arrête, aucun code ne relance de balle (la gestion des fins de partie est l'objet du TP3).
+
+% ------------------------------------------------------------
+\subsection{Partie III -- L'architecture Modèle-Vue-Contrôleur}
+% ------------------------------------------------------------
+\question{2}{Diagramme de classes avec le contrôleur}
+
+Dans le code d'origine, \code{View} cumule deux responsabilités : elle \emph{affiche}
+(\code{JFrame}, \code{JLabel}) et elle \emph{réagit aux événements}
+(\code{implements KeyListener, ActionListener}, \code{Timer}). Le MVC sépare ces deux rôles.
+Pour chaque élément de \code{View}, la question à se poser est : \emph{sert-il à dessiner, ou à
+réagir à un événement ?}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{0.92\linewidth}{>{\raggedright\arraybackslash}X l l}
+\toprule
+\textbf{Élément de l'ancienne \code{View}} & \textbf{Rôle} & \textbf{Destination}\\
+\midrule
+Constructeur (\code{JFrame}, \code{JPanel}, \code{JLabel}) & dessiner & \code{View}\\
+\code{update()} & dessiner & \code{View}\\
+\code{implements KeyListener, ActionListener} & réagir & \code{Controller}\\
+\code{Timer t = new Timer(10, this)} & réagir & \code{Controller}\\
+\code{actionPerformed()} & réagir (timer) & \code{Controller}\\
+\code{keyPressed()}, \code{keyReleased()}, \code{keyTyped()} & réagir (clavier) & \code{Controller}\\
+\code{frame.addKeyListener(this)} & brancher & \code{Controller}, via la vue (Q5)\\
+\bottomrule
+\end{tabularx}
+\caption{Répartition des responsabilités entre vue et contrôleur.}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.9\linewidth]{diag/tp1_q2_classes.pdf}
+\caption{TP1 -- Q2 : diagramme de classes MVC.}
+\end{figure}
+
+Les relations se déduisent des attributs : \code{Controller} possède un \code{View} et un
+\code{Pong} (associations) ; \code{View} lit l'état de \code{Pong} (association) ;
+\code{Pong} crée et possède sa balle et sa raquette (composition $\times 2$) ;
+\code{Controller} réalise les interfaces \code{KeyListener} et \code{ActionListener}.
+
+\question{3}{Diagramme de séquence intégrant le contrôleur}
+
+Deux événements pilotent tout le jeu, et ce sont précisément les deux callbacks du
+contrôleur : le \textbf{tic du Timer} (toutes les 10~ms) et l'\textbf{appui sur une
+flèche}. Chaque flèche du diagramme correspond à un appel de méthode réel, obtenu en suivant le
+code ligne par ligne.
+
+\begin{figure}[H]\centering
+\seqTPunQtrois
+\caption{TP1 -- Q3 : scénario « tic du Timer » puis scénario « flèche gauche ».}
+\end{figure}
+
+\begin{note}
+C'est désormais le contrôleur qui donne tous les ordres : il modifie le modèle
+(\code{moveBall()}, \code{moveLeft()}) puis demande à la vue de se redessiner
+(\code{update()}). La vue ne parle qu'au modèle, et seulement pour \emph{lire} les positions.
+On remarque aussi que \code{keyPressed()} n'appelle pas \code{update()} : la raquette n'est
+redessinée qu'au tic suivant du Timer (moins de 10~ms plus tard, ce qui est invisible).
+\end{note}
+
+\question{4 et 5}{Création du contrôleur et délégation}
+
+La classe \code{Controller} récupère tout ce qui sert à réagir ; la vue ne garde que le
+constructeur graphique et \code{update()}.
+
+\begin{lstlisting}
+public class Controller implements KeyListener, ActionListener {
+    private View view;
+    private Pong pong;
+    private Timer timer;
+
+    public Controller(View view, Pong pong) {
+        this.view = view;
+        this.pong = pong;
+        view.addListeners(this);      // Q5 : la vue branche son clavier sur le contrôleur
+        timer = new Timer(10, this);  // actionPerformed() toutes les 10 ms
+        timer.start();
+    }
+    @Override
+    public void actionPerformed(ActionEvent e) {
+        if (pong.getBall() != null) pong.moveBall();
+        view.update();
+    }
+    @Override
+    public void keyPressed(KeyEvent kev) {
+        switch (kev.getKeyCode()) {
+            case KeyEvent.VK_LEFT:  pong.moveLeft();  break;
+            case KeyEvent.VK_RIGHT: pong.moveRight(); break;
+        }
+    }
+    // keyReleased() et keyTyped() vides
+}
+\end{lstlisting}
+
+\textbf{Délégation (Q5).} La \code{JFrame} appartient à la vue. Plutôt que de la manipuler
+directement, le contrôleur \emph{demande} à la vue de faire le branchement :
+\begin{lstlisting}
+// dans View
+public void addListeners(Controller controller) {
+    frame.addKeyListener(controller);
+}
+\end{lstlisting}
+Chaque objet reste responsable de ses propres composants, et le contrôleur ne dépend pas de
+\code{JFrame}. Dans \code{Main}, l'ordre de création est imposé par les dépendances : le modèle,
+puis la vue (qui en a besoin pour s'afficher), puis le contrôleur (qui a besoin des deux).
+
+\begin{resultat}
+Le jeu se comporte exactement comme à la question 1 : on a restructuré le code sans changer
+son comportement, et \code{Pong.java} et \code{Entity.java} n'ont pas été modifiés.
+\end{resultat}
+
+% ------------------------------------------------------------
+\subsection{Partie IV -- Le pattern Observer}
+% ------------------------------------------------------------
+Jusqu'ici, c'est le contrôleur qui pense à appeler \code{view.update()} après chaque
+modification. Avec le pattern Observer, c'est le \textbf{modèle lui-même} qui prévient ses
+abonnés qu'il a changé : la vue s'abonne au modèle (\code{add}), le modèle notifie
+(\code{notifyObserver()}), et chaque abonné reçoit \code{update()}.
+
+\question{6}{Diagramme de classes avec Observer}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\linewidth]{diag/tp1_q6_observer.pdf}
+\caption{TP1 -- Q6 : \code{Pong} hérite d'\code{Observable}, \code{View} réalise \code{Observer}.}
+\end{figure}
+
+\begin{bug}
+Le diagramme fourni présente deux imprécisions :
+\begin{itemize}
+  \item \code{Observable} y est stéréotypé \code{«interface»}, alors que le code fourni en fait une
+  \textbf{classe abstraite} (\code{public abstract class Observable}) : une interface ne peut
+  pas contenir l'attribut \code{observers}. Il est donc noté \code{«abstract»}.
+  \item Les membres \code{observers}, \code{add()} et \code{notifyObserver()} sont recopiés dans
+  \code{Pong}. Or \code{Pong} les \textbf{hérite} d'\code{Observable} : on ne les redessine pas,
+  et \code{observers} est d'ailleurs \code{private} dans \code{Observable}.
+\end{itemize}
+\end{bug}
+
+\question{7}{Diagramme de séquence avec Observer}
+
+Le seul changement par rapport à la question 3 est que l'appel \code{update()} ne part plus du
+contrôleur mais du modèle, à la fin de chaque modification.
+
+\begin{figure}[H]\centering
+\seqTPunQsept
+\caption{TP1 -- Q7 : abonnement, puis notification de la vue par le modèle.}
+\end{figure}
+
+Conséquence visible : un appui sur une touche rafraîchit maintenant l'écran
+\emph{immédiatement}, sans attendre le tic suivant du Timer.
+
+\question{8 et 9}{Mise en œuvre}
+
+\begin{itemize}
+  \item \textbf{View} implémente \code{Observer}. La signature est imposée par l'interface :
+  \code{public void update(Observable objet)} (avec \code{@Override}) ; sans elle, la classe
+  ne compile pas.
+  \item \textbf{Pong} étend \code{Observable} et appelle \code{notifyObserver()} à la fin de
+  \code{moveBall()}, \code{moveLeft()} et \code{moveRight()}.
+  \item \textbf{Controller} abonne la vue (\code{pong.add(view)}) et n'appelle plus
+  \code{view.update()}.
+  \item \textbf{Observable} utilise une \code{CopyOnWriteArrayList} au lieu d'une
+  \code{ArrayList}.
+\end{itemize}
+
+\begin{lstlisting}
+public abstract class Observable {
+    private List<Observer> observers = new CopyOnWriteArrayList<>();
+    public void add(Observer obs)  { observers.add(obs); }
+    public void notifyObserver()   { for (Observer o : observers) o.update(this); }
+}
+\end{lstlisting}
+
+Pour vérifier que \code{update()} est bien appelée par le modèle, une trace temporaire
+\code{System.out.println("update() appelée par " + objet.getClass().getSimpleName())} a été
+ajoutée dans la vue.
+
+\capture[0.62]{tp1_q9_observer.png}{TP1 -- Q9 : la console affiche en continu
+« update() appelée par Pong » : c'est le modèle qui déclenche l'affichage.}
+
+\begin{note}[Pourquoi \code{CopyOnWriteArrayList} ?]
+Si un thread ajoute un observateur pendant qu'un autre parcourt la liste dans
+\code{notifyObserver()}, une \code{ArrayList} lève une \code{ConcurrentModificationException}.
+\code{CopyOnWriteArrayList} travaille sur une copie à chaque écriture : un parcours en cours
+n'est jamais perturbé. Au TP1, tout s'exécute dans le thread Swing et l'exception n'apparaît
+pas, mais elle devient indispensable au TP2, où chaque missile est un thread.
+\end{note}
+
+VS Code signale deux avertissements après cette étape, qui sont en fait des \emph{preuves} du
+découplage : l'attribut \code{view} du contrôleur n'est plus lu après le constructeur, et la
+variable locale \code{controller} de \code{Main} n'est plus utilisée.
+
+% ------------------------------------------------------------
+\subsection{Partie V -- Suppression de l'association Pong--View}
+% ------------------------------------------------------------
+\question{10 à 13}{Entités observables et table de hachage}
+
+Il reste un défaut : la vue connaît encore \code{Pong} (elle appelle \code{pong.getBall()}).
+On le supprime en rendant observable \textbf{chaque entité} plutôt que le jeu : quand la balle
+bouge, c'est elle qui prévient la vue, et la vue reçoit directement l'objet concerné.
+
+\textbf{Q10.} \code{Entity} étend \code{Observable} et notifie dans \code{move()}.
+\code{Pong} n'est plus observable. Le contrôleur abonne la vue à la balle et à la raquette.
+
+\begin{lstlisting}
+class Entity extends Observable {
+    public void move(int shiftX, int shiftY) {
+        x += shiftX;  y += shiftY;
+        notifyObserver();                 // "j'ai bougé"
+    }
+    public void kill() {
+        alive = false;
+        notifyObserver();                 // "je suis morte" (ajout, voir ci-dessous)
+    }
+}
+\end{lstlisting}
+
+\textbf{Q11.} La vue associe à chaque entité son image grâce à une table de hachage :
+\code{Hashtable<Entity, JLabel> table}.
+
+\textbf{Q12.} \code{update()} reçoit l'entité qui a changé et traite trois cas :
+\begin{table}[H]\centering\small
+\begin{tabular}{ll}
+\toprule
+\textbf{Situation} & \textbf{Action de la vue}\\
+\midrule
+entité morte, présente dans la table & retirer le \code{JLabel} du panneau et de la table\\
+entité vivante, absente de la table & créer un \code{JLabel}, l'ajouter au panneau et à la table\\
+entité vivante, présente dans la table & déplacer le \code{JLabel} (\code{setBounds})\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Q13.} Les attributs \code{Pong pong}, \code{JLabel ball} et \code{JLabel paddle} sont
+supprimés de la vue, dont le constructeur devient \code{View()} sans paramètre.
+
+\begin{bug}[Corrections apportées au sujet]
+\begin{itemize}
+  \item La question 13 parle de supprimer « le champ \code{Game game} » : il s'agit en réalité
+  du champ \code{Pong pong} (la classe \code{Game} n'apparaît qu'au TP3).
+  \item \textbf{\code{notifyObserver()} ajouté dans \code{kill()}} : sans lui, la vue n'est
+  jamais prévenue de la mort de la balle et son image reste figée à l'écran.
+  \item \textbf{Notification initiale dans le contrôleur} : la vue ne crée le \code{JLabel}
+  d'une entité qu'à sa première notification. La balle bouge tout de suite, mais la raquette
+  resterait invisible jusqu'au premier appui sur une flèche. Le contrôleur appelle donc
+  \code{notifyObserver()} une fois sur chaque entité après l'abonnement.
+\end{itemize}
+\end{bug}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.5\linewidth]{diag/tp1_q13_final.pdf}
+\caption{TP1 -- architecture finale : la vue ne dépend plus du modèle.}
+\end{figure}
+
+\begin{resultat}[Bilan du TP1]
+La vue ne connaît plus le modèle : elle reçoit des \code{Entity} et les affiche. On pourrait
+remplacer la vue Swing par n'importe quelle autre vue (par exemple un écran LCD sur
+microcontrôleur) sans modifier une ligne de \code{Pong} ni d'\code{Entity}. Le jeu fonctionne
+exactement comme au départ.
+\end{resultat}

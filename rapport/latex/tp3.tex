@@ -1,0 +1,342 @@
+% ============================================================
+\section{TP3 -- Fabrique de jeux et états du jeu}
+% ============================================================
+
+Le TP3 réunit Pong et Space Invaders dans une seule application : l'utilisateur choisit un jeu
+dans une liste déroulante et le lance avec un bouton. La création des jeux est confiée à une
+\textbf{fabrique}, et chaque jeu gère ses \textbf{états} (Play, Pause, Win, Lost).
+
+% ------------------------------------------------------------
+\subsection{Partie I -- Conception}
+% ------------------------------------------------------------
+\question{1}{Relation entre \code{Game}, \code{Pong} et \code{SpaceInvaders}}
+
+Les deux jeux ont des comportements communs (déplacement gauche/droite, état « en vie »,
+pause, fin de partie) et sont pilotés de la même façon par le contrôleur. Ces éléments communs
+sont regroupés dans une classe mère \code{Game}, dont \code{Pong} et \code{SpaceInvaders}
+\textbf{héritent} (généralisation) : Pong \emph{est un} Game, SpaceInvaders \emph{est un} Game.
+
+L'intérêt est le \textbf{polymorphisme} : le contrôleur manipule un \code{Game} sans savoir quel
+jeu concret il pilote, et chaque jeu fournit sa propre version des méthodes.
+
+\question{2}{Choix du design pattern}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{l X c}
+\toprule
+\textbf{Pattern} & \textbf{Rôle} & \textbf{Adapté ?}\\
+\midrule
+Strategy & changer un \emph{algorithme} (un comportement) à l'exécution & non\\
+Builder & construire \emph{un} objet complexe étape par étape & non\\
+Abstract Factory & créer des \emph{familles} d'objets liés entre eux & non\\
+\textbf{Factory Method} & \textbf{déléguer la création} d'un objet, selon un paramètre, à une méthode spécialisée & \textbf{oui}\\
+\bottomrule
+\end{tabularx}
+\caption{Comparaison des quatre patterns proposés.}
+\end{table}
+
+Le besoin est de \emph{créer} un objet (et non de changer un comportement), en une seule fois
+(et non par étapes), et un seul type de produit (\code{Game}, et non une famille). Le pattern
+retenu est donc le \textbf{patron fabrique (Factory Method)}.
+
+Sans fabrique, le contrôleur contiendrait \code{if (...) new Pong(); else new SpaceInvaders();}
+et serait \textbf{fortement couplé} à toutes les classes concrètes. Avec la fabrique, il appelle
+\code{GameFactory.createGame(type, view)} et reçoit un \code{Game} : seule la fabrique connaît
+les jeux concrets, et ajouter un jeu ne modifie que la fabrique (\textbf{couplage faible}).
+
+\begin{note}[Nuance]
+La \code{GameFactory} du sujet (un \code{switch} dans une méthode unique) correspond, en toute
+rigueur, à la forme la plus simple du patron fabrique, souvent appelée \emph{Simple Factory}.
+Parmi les quatre choix proposés, c'est bien la Factory Method qui y correspond.
+\end{note}
+
+\question{3}{Diagramme de classes}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.85\linewidth]{diag/tp3_q3_factory.pdf}
+\caption{TP3 -- Q3 : la fabrique est la seule classe à dépendre des jeux concrets.}
+\end{figure}
+
+Point clé du diagramme : il n'existe \textbf{aucune relation} entre \code{Controller} et
+\code{Pong} ou \code{SpaceInvaders}. Le contrôleur ne connaît que \code{Game} et
+\code{GameFactory}.
+
+% ------------------------------------------------------------
+\subsection{Partie II -- Interface graphique}
+% ------------------------------------------------------------
+\question{4 à 6}{Bouton \emph{Play} et liste déroulante}
+
+\textbf{Q4.} Le bouton et la \code{JComboBox} (« Pong », « SpaceInvaders ») sont ajoutés au
+panneau de la vue et deviennent des attributs, car \code{addListeners()} et
+\code{getTypeGame()} en ont besoin. L'appel \code{setFocusable(false)} est essentiel : sans lui,
+après un clic, le bouton prend le focus clavier et les flèches ne parviennent plus à la fenêtre.
+
+\textbf{Q5.} \code{addListeners()} ajoute \code{button.addActionListener(controller)}. La même
+méthode \code{actionPerformed()} reçoit désormais deux types d'événements, les tics du Timer et
+les clics sur le bouton, que l'on distingue grâce à \code{getActionCommand()}.
+
+\textbf{Q6.} Le code fourni affiche dans la console \textbf{le nom du jeu sélectionné} (« Pong » ou
+« SpaceInvaders ») à chaque clic sur \emph{Play}. Le jeu affiché ne change pas encore.
+
+\begin{bug}
+Le code fourni compare des chaînes avec \code{==} :
+\code{if (event.getActionCommand() == "Play")}. En Java, \code{==} compare les
+\textbf{références} (même objet en mémoire), pas le \textbf{contenu}. Cela fonctionne ici par
+hasard, grâce au partage des chaînes littérales, mais échouerait pour une chaîne construite
+autrement. La comparaison correcte est \code{"Play".equals(event.getActionCommand())}. Placer
+la constante à gauche évite en outre une \code{NullPointerException} : pour un tic du Timer,
+\code{getActionCommand()} renvoie \code{null}, et \code{"Play".equals(null)} vaut simplement
+\code{false}.
+\end{bug}
+
+\capture[0.36]{tp3_q6_widgets.png}{TP3 -- Q6 : liste déroulante et bouton \emph{Play} au-dessus du jeu.}
+
+% ------------------------------------------------------------
+\subsection{Partie III -- La fabrique à jeux}
+% ------------------------------------------------------------
+\question{7 à 11}{\code{TypeGame}, \code{Game} et \code{GameFactory}}
+
+\textbf{Q7.} \code{public enum TypeGame \{PONG, SPACEINVADERS\}}. Comparée à une chaîne, une
+énumération est une liste fermée : une faute de frappe est détectée à la compilation.
+
+\textbf{Q8.} \code{Game} contient toutes les méthodes appelées par le contrôleur, avec un corps
+vide par défaut ; chaque jeu redéfinit (\code{@Override}) celles qui le concernent.
+\code{Game} n'est pas abstraite, car la fabrique fait \code{new Game()} (jeu « vide » utilisé
+avant le premier clic sur \emph{Play}). Une méthode \code{kill()} a été ajoutée : lorsqu'on
+relance une partie, il faut arrêter les threads de l'ancienne et effacer ses images, sans quoi
+ses ennemis continueraient de bouger par-dessus la nouvelle.
+
+\textbf{Q9.} La fabrique :
+\begin{lstlisting}
+public class GameFactory {
+    public static Game createGame(TypeGame type, View view) {
+        Game game = null;
+        switch (type) {
+            case PONG:          game = new Pong(view);          break;   // Q14
+            case SPACEINVADERS: game = new SpaceInvaders(view); break;
+        }
+        return game;
+    }
+    public static Game createGame() { return new Game(); }
+}
+\end{lstlisting}
+
+\begin{bug}
+Le code fourni déclare \code{public static class GameFactory}, ce qui \textbf{ne compile pas}
+(« modifier static not allowed here ») : \code{static} n'est permis que pour une classe
+\emph{imbriquée} dans une autre. La classe est déclarée \code{public class GameFactory}, et
+\code{createGame(TypeGame, View)} devient \code{static} pour être appelée sans instancier la
+fabrique.
+\end{bug}
+
+\textbf{Q10.} \code{public class SpaceInvaders extends Game implements Runnable} : relation
+d'héritage, et les méthodes communes reçoivent \code{@Override}.
+
+\textbf{Q11.} \code{Main} ne crée plus que la vue et le contrôleur. C'est le contrôleur qui
+demande le jeu à la fabrique lors d'un clic sur \emph{Play}. Son attribut est de type
+\code{Game} : il ne sait plus quel jeu il pilote. Le texte de la liste est converti en valeur
+de l'énumération par \code{TypeGame.valueOf(view.getTypeGame().toUpperCase())}. Pour la même
+raison, c'est désormais chaque jeu qui abonne la vue à ses propres entités, dans son
+constructeur.
+
+% ------------------------------------------------------------
+\subsection{Problème de concurrence rencontré : Swing n'est pas thread-safe}
+% ------------------------------------------------------------
+En jouant à Space Invaders dans l'application, l'exception suivante est apparue :
+
+\begin{lstlisting}[style=term]
+Exception in thread "AWT-EventQueue-0" java.lang.ArrayIndexOutOfBoundsException: No such child: 43
+    at java.desktop/java.awt.Container.getComponent(Container.java:352)
+    at java.desktop/javax.swing.JComponent.rectangleIsObscured(JComponent.java:4495)
+    at java.desktop/javax.swing.JComponent.paint(JComponent.java:1126)
+    ...
+\end{lstlisting}
+
+\textbf{Analyse.} Swing était en train de \emph{dessiner} la fenêtre et parcourait les
+composants du panneau. Au même moment, le thread d'un missile, via \code{move()},
+\code{notifyObserver()} puis \code{View.update()}, a retiré un \code{JLabel} du panneau. Au
+moment de dessiner le 43\textsuperscript{e} composant, celui-ci n'existait plus. Swing n'est pas
+\textbf{thread-safe} : toute modification de l'interface doit être faite par son propre thread,
+l'\emph{Event Dispatch Thread} (EDT). Depuis le TP2, ce n'était plus le cas.
+
+\textbf{Correction.} \code{update()} ne modifie plus l'affichage elle-même : elle confie le
+travail au thread Swing par \code{SwingUtilities.invokeLater}, qui place la tâche dans la file
+d'événements, exécutée entre deux dessins.
+\begin{lstlisting}
+@Override
+public void update(Observable obs) {
+    Entity entity = (Entity) obs;
+    SwingUtilities.invokeLater(() -> refresh(entity));   // exécuté par l'EDT
+}
+private void refresh(Entity entity) {
+    // ... les trois cas de la question 12 du TP1 ...
+}
+\end{lstlisting}
+
+\begin{resultat}
+Un test de stress (4 parties successives, 150 tirs rapides par partie, déplacements aléatoires
+et changements de jeu) s'exécute sans aucune exception. La même correction a été reportée dans
+la vue du TP2, qui contenait le même défaut latent. On retrouve la famille de problèmes déjà
+rencontrée avec \code{CopyOnWriteArrayList} : l'accès concurrent à une structure partagée,
+réglé ici en confiant toutes les modifications à un seul thread.
+\end{resultat}
+
+\capture[0.36]{tp3_fix_si.png}{Space Invaders dans l'application après correction.}
+
+% ------------------------------------------------------------
+\subsection{Partie IV -- Intégration du Pong}
+% ------------------------------------------------------------
+\question{12}{Fichiers propres à chaque jeu}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lcc l}
+\toprule
+\textbf{Fichiers} & \textbf{Pong} & \textbf{Space Inv.} & \textbf{Verdict}\\
+\midrule
+\code{Entity}, \code{Observable}, \code{Observer} & \checkmark & \checkmark & communs\\
+\code{View}, \code{Controller}, \code{Main} & \checkmark & \checkmark & communs (adaptés au TP3)\\
+\code{Pong.java}, \code{ball.png}, \code{paddle.png} & \checkmark & & \textbf{à ajouter}\\
+\code{Sprite}, \code{Bullet}, \code{Enemies}, \code{SpaceInvaders} & & \checkmark & déjà présents\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Seuls \code{Pong.java} et ses deux images sont à ajouter : tout le reste est partagé, ce qui est
+le bénéfice direct du découplage réalisé au TP1.
+
+\question{13}{Compléter \code{Game}}
+
+Le contrôleur du TP1 appelait sur le Pong \code{moveLeft()}, \code{moveRight()} et
+\code{moveBall()}. On ajoute donc \code{moveBall()} à \code{Game}. À chaque tic, le contrôleur
+appelle \code{game.moveBall()} puis \code{game.collisions()} : Pong redéfinit la première,
+Space Invaders la seconde, et chacun garde la version vide de l'autre.
+
+\question{14}{Intégration}
+
+\code{Pong} étend \code{Game}, reçoit la vue par son constructeur (comme \code{SpaceInvaders},
+pour que la fabrique les crée de la même façon) et abonne la vue à sa balle et à sa raquette. La
+ligne \code{game = new Pong(view);} est décommentée dans la fabrique.
+\textbf{Le contrôleur n'a pas été modifié pour accueillir ce nouveau jeu} (hormis l'appel à
+\code{moveBall()} au tic du Timer), ce qui illustre l'intérêt du pattern.
+
+Trois ajustements ont été nécessaires dans \code{Pong} : la balle rebondit à $y = 25$ (et non
+$0$) pour ne pas passer sous les widgets ; elle rebondit à droite lorsque son \emph{bord droit}
+atteint la fenêtre (\code{400 - ball.sizeX()}) ; \code{kill()} efface la balle et la raquette
+lors d'un changement de jeu.
+
+\capture[0.36]{tp3_q14_pong.png}{TP3 -- Q14 : Pong lancé depuis l'application via la fabrique.}
+
+% ------------------------------------------------------------
+\subsection{Partie V -- Les états du jeu}
+% ------------------------------------------------------------
+\question{15}{Diagrammes d'états et pattern State}
+
+\begin{bug}
+L'énoncé indique « \emph{"Win" si le joueur a perdu} » : il faut lire « a \textbf{gagné} ».
+\end{bug}
+
+\begin{figure}[H]\centering
+\begin{subfigure}{\linewidth}\centering
+\includegraphics[width=0.8\linewidth]{diag/tp3_q15_si.pdf}
+\caption{Space Invaders}
+\end{subfigure}\\[6pt]
+\begin{subfigure}{\linewidth}\centering
+\includegraphics[width=0.8\linewidth]{diag/tp3_q15_pong.pdf}
+\caption{Pong}
+\end{subfigure}
+\caption{TP3 -- Q15 : diagrammes d'états-transitions. Seules les gardes des transitions
+vers \emph{Win} et \emph{Lost} diffèrent entre les deux jeux.}
+\end{figure}
+
+\textbf{Le pattern State est-il nécessaire ? Non.} Il consiste à créer une classe par état
+(\code{PlayState}, \code{PauseState}, \dots), chacune redéfinissant le comportement du jeu. Il
+se justifie lorsque chaque état modifie \emph{beaucoup} de comportements et que les transitions
+sont nombreuses. Ici, il n'y a que quatre états, et ils ne changent qu'une seule chose : le jeu
+accepte les commandes (Play) ou les ignore (Pause, Win, Lost). Trois booléens (\code{pause},
+\code{won}, \code{lost}) suffisent ; le pattern State ajouterait huit classes (quatre par jeu)
+sans bénéfice. Il deviendrait pertinent avec des états au comportement très différent (menu,
+niveau suivant, saisie du score\dots).
+
+\question{16}{Pause dans \code{Game}}
+
+\begin{lstlisting}
+private volatile boolean pause = false;
+public boolean isPause() { return pause; }
+public void togglePlayPause() {
+    if (isOver()) return;          // on ne met pas en pause une partie terminée
+    pause = !pause;
+}
+\end{lstlisting}
+
+Le mot-clé \code{volatile} est nécessaire : \code{pause} est écrit par le thread Swing (clic)
+et lu par d'autres threads (bloc d'ennemis, missiles). Sans lui, un thread pourrait conserver
+en cache l'ancienne valeur et ne jamais voir la pause.
+
+\question{17}{Gestion de Play et Pause}
+
+Un même bouton sert à lancer une partie et à la mettre en pause. Le contrôleur décide :
+\begin{lstlisting}
+if (currentType == null || game.isOver() || selected != currentType) {
+    game.kill();                                       // nouvelle partie
+    game = GameFactory.createGame(selected, view);
+    currentType = selected;
+} else {
+    game.togglePlayPause();                            // même jeu en cours : Play <-> Pause
+}
+\end{lstlisting}
+
+Le bouton affiche l'action qu'il déclenchera (« Pause » pendant le jeu, « Play » sinon) ;
+\code{setActionCommand("Play")} garde une commande fixe malgré le changement de texte.
+
+Pour figer le jeu, \code{Game} définit \code{playing()} (vivant, pas en pause, pas terminé) :
+\code{moveLeft()}, \code{moveRight()}, \code{moveBall()}, \code{launchPlayerBullet()} et
+\code{collisions()} ne font rien si \code{playing()} est faux. Pour Space Invaders, cela ne
+suffit pas, car les ennemis et les missiles bougent dans leurs propres threads :
+\code{togglePlayPause()} est redéfinie pour transmettre la pause au bloc d'ennemis et à chaque
+missile en vol, dont la boucle \code{run()} devient \code{if (!pause) move(...)}.
+
+\question{18}{États Lost et Win}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Jeu} & \textbf{Win} & \textbf{Lost}\\
+\midrule
+Space Invaders & liste d'ennemis vide & ennemis au niveau du joueur \textbf{ou} joueur touché\\
+Pong & 5 rebonds sur la raquette & balle sous la raquette ($y > 300$)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Pour Space Invaders, « joueur touché » a été ajouté comme condition de défaite : une
+  fois le vaisseau détruit, la partie ne peut plus être gagnée.
+  \item Pour Pong, la balle reste en contact avec la raquette pendant plusieurs tics. Compter à
+  chaque \code{collides()} compterait un rebond deux ou trois fois : on ne compte que si la balle
+  \emph{descendait} (\code{speedY > 0}) au moment du contact.
+\end{itemize}
+
+L'affichage respecte le MVC : le \textbf{modèle} sait s'il a gagné ou perdu
+(\code{isWon()}, \code{isLost()}), le \textbf{contrôleur} consulte cet état à chaque tic, et la
+\textbf{vue} affiche le message (\code{JLabel} centré : « GAGNÉ ! », « PERDU ! », « PAUSE »).
+
+\begin{table}[H]\centering\small
+\begin{tabular}{ll}
+\toprule
+\textbf{Scénario testé} & \textbf{Résultat obtenu}\\
+\midrule
+Pong, puis Pause & balle figée, « PAUSE », bouton « Play »\\
+Pong, reprise & la balle repart, bouton « Pause »\\
+Pong, raquette immobile & \textbf{PERDU !}\\
+Pong, raquette qui suit la balle & 5 rebonds en 23 s, \textbf{GAGNÉ !}\\
+Space Invaders, puis Pause & ennemis et missiles figés, flèches ignorées\\
+Space Invaders, tous les ennemis détruits & \textbf{GAGNÉ !}\\
+Space Invaders, vaisseau touché & \textbf{PERDU !}\\
+\emph{Play} après une fin de partie & nouvelle partie\\
+\bottomrule
+\end{tabular}
+\caption{Validation des états (tests automatisés, aucune exception).}
+\end{table}
+
+\capture[0.36]{tp3_q18_gagne.png}{TP3 -- Q18 : victoire à Space Invaders. Les missiles encore en
+vol restent figés, comme lors d'une pause.}

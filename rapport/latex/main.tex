@@ -1,0 +1,159 @@
+\documentclass[11pt,a4paper]{article}
+\input{preambule}
+\usepackage{amssymb}
+\input{sequences}
+
+\begin{document}
+
+% ==================== Page de garde ====================
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\large Université de Bordeaux\par}
+{\large Master 2 Ingénierie des Systèmes Embarqués\par}
+\vspace{2.5cm}
+\rule{\linewidth}{0.8pt}\\[0.5cm]
+{\Huge\bfseries L'approche objet\par}
+\vspace{0.4cm}
+{\LARGE Comptes rendus des travaux pratiques\par}
+\vspace{0.3cm}
+{\Large TP1 Pong \quad·\quad TP2 Space Invaders \quad·\quad TP3 Fabrique et états\par}
+\rule{\linewidth}{0.8pt}\\[1.5cm]
+
+\begin{minipage}{0.8\linewidth}\centering
+\includegraphics[width=0.31\linewidth]{img/tp1_q1_pong.png}\hfill
+\includegraphics[width=0.31\linewidth]{img/tp2_q14_ennemis.png}\hfill
+\includegraphics[width=0.31\linewidth]{img/tp3_q18_gagne.png}
+\end{minipage}
+
+\vfill
+{\Large Achraf \textsc{Boujamaa}\par}
+\vspace{0.3cm}
+{\large Décembre 2026\par}
+\vspace{0.5cm}
+{\small Java -- Swing -- MVC -- Observer -- Threads -- Factory -- Diagrammes UML\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ==================== Introduction ====================
+\section*{Introduction}
+\addcontentsline{toc}{section}{Introduction}
+
+Ces trois travaux pratiques construisent progressivement deux jeux vidéo en Java avec la
+bibliothèque graphique Swing, en mettant en œuvre les principes de la conception objet :
+séparation des responsabilités (\textbf{MVC}), patterns de conception (\textbf{Observer},
+\textbf{Factory}), \textbf{héritage} et \textbf{polymorphisme}, et programmation
+\textbf{concurrente} (threads). Chaque question est traitée dans l'ordre du sujet ; les
+diagrammes UML ont été refaits, et chaque étape a été compilée, exécutée et validée par une
+capture d'écran.
+
+Les erreurs ou imprécisions relevées dans le sujet sont signalées dans des encadrés
+\textcolor{bugcol}{\textbf{rouges}}, les points importants dans des encadrés
+\textcolor{notecol}{\textbf{bleus}}, et les résultats de validation dans des encadrés
+\textcolor{okcol}{\textbf{verts}}. Le code source final complet figure en annexe.
+
+\subsection*{Environnement de travail}
+Les programmes sont édités sous Visual Studio Code (extension \emph{Extension Pack for Java})
+et compilés en ligne de commande (\code{javac *.java} puis \code{java Main}). La première
+compilation a échoué (« \code{javac} n'est pas reconnu ») : aucun JDK n'était installé.
+L'installation par \code{winget} étant bloquée (erreur 403), le JDK Eclipse Temurin a été
+installé manuellement, en activant les options \emph{Ajouter au PATH} et \emph{Définir la
+variable JAVA\_HOME}.
+
+\begin{figure}[H]\centering
+\begin{subfigure}{0.48\linewidth}\centering
+\fcolorbox{black!25}{white}{\includegraphics[width=0.95\linewidth]{img/env_jdk.png}}
+\caption{Installation du JDK Temurin}
+\end{subfigure}\hfill
+\begin{subfigure}{0.40\linewidth}\centering
+\fcolorbox{black!25}{white}{\includegraphics[width=0.95\linewidth]{img/env_vscode.png}}
+\caption{Projet du TP1 ouvert dans VS Code}
+\end{subfigure}
+\caption{Mise en place de l'environnement.}
+\end{figure}
+
+Chaque TP a son propre dossier (\code{TP1\_Pong}, \code{TP2\_SpaceInvaders},
+\code{TP3\_Jeux}), le TP suivant partant d'une copie du précédent.
+
+\newpage
+\input{tp1}
+\newpage
+\input{tp2}
+\newpage
+\input{tp3}
+
+% ==================== Synthèse ====================
+\newpage
+\section{Synthèse}
+
+\subsection{Corrections apportées au sujet}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Où} & \textbf{Problème} & \textbf{Correction}\\
+\midrule
+TP1 Q6 & \code{Observable} noté \code{«interface»} ; membres hérités recopiés dans \code{Pong} & classe abstraite ; membres hérités non redessinés\\
+TP1 Q10--13 & image de la balle figée après sa mort ; raquette invisible au départ & \code{notifyObserver()} dans \code{kill()} ; notification initiale\\
+TP2 Q8 & \code{maxPositionY = 300} : missile détruit dès sa création & hauteur réelle \code{HEIGHT}\\
+TP2 Q8 & abonnement de la vue après le démarrage du thread & abonner avant \code{start()}\\
+TP2 Q18 & itérateur des ennemis créé une seule fois & parcours refait pour chaque missile\\
+TP2 Q18 & \code{itEnemy.remove()} concurrent du thread du bloc & \code{CopyOnWriteArrayList} + \code{remove(enemy)}\\
+TP2 Q18 & \code{playerSprite == null} puis appui sur une touche & test \code{!= null}\\
+TP3 Q6 & comparaison de chaînes avec \code{==} & \code{"Play".equals(...)}\\
+TP3 Q9 & \code{public static class GameFactory} ne compile pas & classe non statique, méthode statique\\
+TP3 & \code{ArrayIndexOutOfBoundsException} dans Swing & \code{SwingUtilities.invokeLater}\\
+TP3 Q15 & « Win si le joueur a perdu » & « a gagné »\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Ce que ces TP mettent en évidence}
+\begin{itemize}
+  \item \textbf{MVC} : en séparant affichage et gestion des événements, on a pu réorganiser
+  l'interface sans toucher au modèle.
+  \item \textbf{Observer} : le modèle notifie ses abonnés au lieu d'être interrogé ; poussé
+  jusqu'aux entités, il rend la vue \emph{totalement indépendante} du jeu. C'est ce qui a permis
+  de passer du Pong à Space Invaders, puis de réunir les deux jeux, avec la même vue.
+  \item \textbf{Héritage et polymorphisme} : \code{Sprite} et \code{Bullet} spécialisent
+  \code{Entity} ; \code{Pong} et \code{SpaceInvaders} spécialisent \code{Game}, et le contrôleur
+  les pilote sans les connaître.
+  \item \textbf{Factory} : la création des jeux est centralisée ; ajouter un jeu ne modifie que
+  la fabrique.
+  \item \textbf{Concurrence} : dès que plusieurs threads partagent des données, il faut protéger
+  les structures (\code{CopyOnWriteArrayList}), la visibilité des variables (\code{volatile}) et
+  l'interface graphique (exécution sur l'EDT avec \code{invokeLater}).
+\end{itemize}
+
+\subsection{Perspectives}
+La partie VI du TP3 (vies, score, fenêtre redimensionnable, \emph{skin}) est optionnelle et
+n'a pas été traitée. Grâce au découplage obtenu, l'architecture se prête aussi à un portage
+embarqué en C++ sur carte STM32H747I-DISCO : le modèle (\code{Entity}, \code{Pong},
+\code{Observable}) se transpose directement, seule la vue (dessin sur l'écran LCD) et le
+contrôleur (joystick, timer matériel) sont à réécrire.
+
+% ==================== Annexes ====================
+\newpage
+\appendix
+\section{Code source final (TP3)}
+Le dossier \code{TP3\_Jeux} contient l'ensemble des classes des trois TP dans leur version
+finale.
+
+\newcommand{\source}[1]{\subsection*{#1}\addcontentsline{toc}{subsection}{#1}\lstinputlisting[style=annexe]{src/#1}}
+\source{Main.java}
+\source{Controller.java}
+\source{View.java}
+\source{Observable.java}
+\source{Observer.java}
+\source{Entity.java}
+\source{TypeGame.java}
+\source{Game.java}
+\source{GameFactory.java}
+\source{Pong.java}
+\source{SpaceInvaders.java}
+\source{Sprite.java}
+\source{Bullet.java}
+\source{Enemies.java}
+
+\end{document}
